@@ -1,0 +1,9 @@
+{
+  "id": 1002,
+  "vehiculoId": 502,
+  "clienteRut": "12345678-5",
+  "clienteNombre": "Cliente inválido de prueba",
+  "monto": 0,
+  "estado": "PENDIENTE",
+  "fecha": "2026-11-30T12:01:00"
+}

@@ -2,6 +2,7 @@ package cl.automotora.vehiculos.service;
 
 import cl.automotora.vehiculos.dto.VehiculoRequest;
 import cl.automotora.vehiculos.dto.VehiculoResponse;
+import cl.automotora.vehiculos.entity.EstadoVehiculo;
 import cl.automotora.vehiculos.entity.Vehiculo;
 import cl.automotora.vehiculos.exception.ConflictoException;
 import cl.automotora.vehiculos.exception.RecursoNoEncontradoException;
@@ -41,6 +42,12 @@ public class VehiculoService {
     }
 
     public void delete(Long id) { repository.delete(getEntity(id)); }
+
+    public void markAsSold(Long id) {
+        Vehiculo vehiculo = getEntity(id);
+        vehiculo.setEstado(EstadoVehiculo.VENDIDO);
+        repository.save(vehiculo);
+    }
 
     private Vehiculo getEntity(Long id) {
         return repository.findById(id).orElseThrow(() ->

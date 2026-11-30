@@ -8,3 +8,5 @@ application-local.properties
 .settings/
 .vscode/
 *.log
+kafka-data/
+zookeeper-data/

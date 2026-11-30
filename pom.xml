@@ -10,6 +10,8 @@
         <module>bff-service</module>
         <module>vehiculos-service</module>
         <module>ventas-service</module>
+        <module>rabbit-admin-service</module>
+        <module>kafka-admin-service</module>
     </modules>
 
     <properties>

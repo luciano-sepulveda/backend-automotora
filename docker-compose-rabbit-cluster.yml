@@ -1,0 +1,80 @@
+# Alternativa al compose principal: ejecutar solo uno de los dos.
+# El clúster usa puertos host distintos para poder convivir durante pruebas,
+# pero rabbit-admin-service y ventas-service apuntan al broker del compose principal por defecto.
+services:
+  rabbit1:
+    image: rabbitmq:3.13-management
+    container_name: rabbit1
+    hostname: rabbit1
+    environment:
+      RABBITMQ_NODENAME: rabbit@rabbit1
+      RABBITMQ_ERLANG_COOKIE: automotora-rabbit-cluster-cookie
+      RABBITMQ_DEFAULT_USER: guest
+      RABBITMQ_DEFAULT_PASS: guest
+      RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS: "-rabbit loopback_users []"
+    ports:
+      - "127.0.0.1:5673:5672"
+      - "127.0.0.1:15673:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  rabbit2:
+    image: rabbitmq:3.13-management
+    container_name: rabbit2
+    hostname: rabbit2
+    environment:
+      RABBITMQ_NODENAME: rabbit@rabbit2
+      RABBITMQ_ERLANG_COOKIE: automotora-rabbit-cluster-cookie
+      RABBITMQ_DEFAULT_USER: guest
+      RABBITMQ_DEFAULT_PASS: guest
+      RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS: "-rabbit loopback_users []"
+    ports:
+      - "127.0.0.1:5674:5672"
+      - "127.0.0.1:15674:15672"
+    depends_on:
+      rabbit1:
+        condition: service_healthy
+    command:
+      - bash
+      - -ec
+      - |
+        rabbitmq-server -detached
+        until rabbitmq-diagnostics -q ping; do sleep 2; done
+        rabbitmqctl stop_app
+        rabbitmqctl reset
+        rabbitmqctl join_cluster rabbit@rabbit1
+        rabbitmqctl start_app
+        tail -f /dev/null
+
+  rabbit3:
+    image: rabbitmq:3.13-management
+    container_name: rabbit3
+    hostname: rabbit3
+    environment:
+      RABBITMQ_NODENAME: rabbit@rabbit3
+      RABBITMQ_ERLANG_COOKIE: automotora-rabbit-cluster-cookie
+      RABBITMQ_DEFAULT_USER: guest
+      RABBITMQ_DEFAULT_PASS: guest
+      RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS: "-rabbit loopback_users []"
+    ports:
+      - "127.0.0.1:5675:5672"
+      - "127.0.0.1:15675:15672"
+    depends_on:
+      rabbit1:
+        condition: service_healthy
+    command:
+      - bash
+      - -ec
+      - |
+        rabbitmq-server -detached
+        until rabbitmq-diagnostics -q ping; do sleep 2; done
+        rabbitmqctl stop_app
+        rabbitmqctl reset
+        rabbitmqctl join_cluster rabbit@rabbit1
+        rabbitmqctl start_app
+        tail -f /dev/null
+
+# Verificar el clúster: docker exec rabbit1 rabbitmqctl cluster_status
