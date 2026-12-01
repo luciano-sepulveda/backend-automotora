@@ -20,13 +20,19 @@ public class ProxyService {
     private final RestClient restClient;
     private final String vehiculosUrl;
     private final String ventasUrl;
+    private final String rabbitAdminUrl;
+    private final String kafkaAdminUrl;
 
     public ProxyService(RestClient.Builder builder,
                         @Value("${services.vehiculos.url}") String vehiculosUrl,
-                        @Value("${services.ventas.url}") String ventasUrl) {
+                        @Value("${services.ventas.url}") String ventasUrl,
+                        @Value("${services.rabbitadmin.url}") String rabbitAdminUrl,
+                        @Value("${services.kafkaadmin.url}") String kafkaAdminUrl) {
         this.restClient = builder.build();
         this.vehiculosUrl = vehiculosUrl;
         this.ventasUrl = ventasUrl;
+        this.rabbitAdminUrl = rabbitAdminUrl;
+        this.kafkaAdminUrl = kafkaAdminUrl;
     }
 
     public ResponseEntity<byte[]> proxyVehiculos(HttpServletRequest request) throws IOException {
@@ -35,6 +41,14 @@ public class ProxyService {
 
     public ResponseEntity<byte[]> proxyVentas(HttpServletRequest request) throws IOException {
         return proxy(request, ventasUrl);
+    }
+
+    public ResponseEntity<byte[]> proxyRabbitAdmin(HttpServletRequest request) throws IOException {
+        return proxy(request, rabbitAdminUrl);
+    }
+
+    public ResponseEntity<byte[]> proxyKafkaAdmin(HttpServletRequest request) throws IOException {
+        return proxy(request, kafkaAdminUrl);
     }
 
     private ResponseEntity<byte[]> proxy(HttpServletRequest request, String baseUrl) throws IOException {

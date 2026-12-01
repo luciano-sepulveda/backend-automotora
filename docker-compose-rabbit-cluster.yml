@@ -1,10 +1,10 @@
-# Alternativa al compose principal: ejecutar solo uno de los dos.
-# El clúster usa puertos host distintos para poder convivir durante pruebas,
-# pero rabbit-admin-service y ventas-service apuntan al broker del compose principal por defecto.
+# Clúster RabbitMQ y ElasticMQ para desarrollo local.
 services:
   rabbit1:
     image: rabbitmq:3.13-management
     container_name: rabbit1
+    restart: unless-stopped
+    mem_limit: 512m
     hostname: rabbit1
     environment:
       RABBITMQ_NODENAME: rabbit@rabbit1
@@ -13,8 +13,8 @@ services:
       RABBITMQ_DEFAULT_PASS: guest
       RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS: "-rabbit loopback_users []"
     ports:
-      - "127.0.0.1:5673:5672"
-      - "127.0.0.1:15673:15672"
+      - "127.0.0.1:5672:5672"
+      - "127.0.0.1:15672:15672"
     healthcheck:
       test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
       interval: 5s
@@ -24,6 +24,8 @@ services:
   rabbit2:
     image: rabbitmq:3.13-management
     container_name: rabbit2
+    restart: unless-stopped
+    mem_limit: 512m
     hostname: rabbit2
     environment:
       RABBITMQ_NODENAME: rabbit@rabbit2
@@ -52,6 +54,8 @@ services:
   rabbit3:
     image: rabbitmq:3.13-management
     container_name: rabbit3
+    restart: unless-stopped
+    mem_limit: 512m
     hostname: rabbit3
     environment:
       RABBITMQ_NODENAME: rabbit@rabbit3
@@ -76,5 +80,14 @@ services:
         rabbitmqctl join_cluster rabbit@rabbit1
         rabbitmqctl start_app
         tail -f /dev/null
+
+  elasticmq:
+    image: softwaremill/elasticmq-native
+    container_name: elasticmq
+    restart: unless-stopped
+    ports:
+      - "9324:9324"
+    volumes:
+      - ./elasticmq/custom.conf:/opt/elasticmq.conf:ro
 
 # Verificar el clúster: docker exec rabbit1 rabbitmqctl cluster_status

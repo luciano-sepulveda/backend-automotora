@@ -11,6 +11,8 @@ import org.springframework.amqp.support.converter.Jackson2JsonMessageConverter;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
+import java.util.Map;
+
 @Configuration
 public class RabbitMessagingConfiguration {
     public static final String VENTAS_EXCHANGE = "ventas.exchange";
@@ -27,7 +29,9 @@ public class RabbitMessagingConfiguration {
 
     @Bean
     Queue ventasQueue() {
-        return new Queue(VENTAS_QUEUE, true);
+        return new Queue(VENTAS_QUEUE, true, false, false, Map.of(
+                "x-dead-letter-exchange", VENTAS_DLX,
+                "x-dead-letter-routing-key", VENTAS_DLQ_ROUTING_KEY));
     }
 
     @Bean

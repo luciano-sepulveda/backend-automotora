@@ -4,7 +4,7 @@ Backend modular para una automotora, construido con Java 17, Spring Boot 3.3 y M
 
 ## Módulos
 
-- `bff-service` (8080): proxy de `/api/vehiculos/**` y `/api/ventas/**`, reenvía `Authorization`.
+- `bff-service` (8080): proxy de `/api/vehiculos/**`, `/api/ventas/**`, `/api/queues/**`, `/api/exchanges/**`, `/api/bindings/**` y `/api/kafka/**`, reenvía `Authorization`.
 - `vehiculos-service` (8081): CRUD de vehículos.
 - `ventas-service` (8082): CRUD de ventas, publica eventos en RabbitMQ y los consume para reenviarlos a SQS.
 - `rabbit-admin-service` (8083): administración de colas, exchanges y bindings, restringida a JWT con rol `ADMIN`.
@@ -32,6 +32,8 @@ Configurar las variables antes de ejecutar cualquiera de los servicios:
 | `API_GATEWAY_ORIGIN` | Origen de API Gateway permitido por CORS (opcional; por defecto `https://*.execute-api.us-east-1.amazonaws.com`) |
 | `VEHICULOS_SERVICE_URL` | URL base del servicio de vehículos (opcional; por defecto `http://localhost:8081`) |
 | `VENTAS_SERVICE_URL` | URL base del servicio de ventas (opcional; por defecto `http://localhost:8082`) |
+| `RABBIT_ADMIN_SERVICE_URL` | URL base de Rabbit Admin (opcional; por defecto `http://localhost:8083`) |
+| `KAFKA_ADMIN_SERVICE_URL` | URL base de Kafka Admin (opcional; por defecto `http://localhost:8084`) |
 | `RABBITMQ_HOST` / `RABBITMQ_PORT` | Conexión AMQP (por defecto `localhost:5672`) |
 | `RABBITMQ_USERNAME` / `RABBITMQ_PASSWORD` | Credenciales RabbitMQ (por defecto `guest`/`guest`) |
 | `RABBITMQ_MANAGEMENT_URL` | API de administración RabbitMQ (por defecto `http://localhost:15672`) |
@@ -67,52 +69,67 @@ mvn -f ventas-service/pom.xml clean package -DskipTests
 
 Iniciar `vehiculos-service`, `ventas-service` y después `bff-service`. Para desarrollo local, el BFF enruta a `localhost:8081` y `localhost:8082`; los tres servicios validan los JWT emitidos por Cognito. Los endpoints de actuator exponen únicamente health.
 
+### Arranque en Linux
+
+Desde la raíz, crea y configura el archivo `.env` a partir del ejemplo. Luego inicia las dependencias Docker que necesites (RabbitMQ/ElasticMQ y Kafka) y ejecuta:
+
+```shell
+cp .env.example .env
+# Edita .env con los valores de tu entorno
+./scripts/start-backend.sh
+```
+
+El script compila los cinco módulos y los inicia en el orden vehículos, ventas, RabbitMQ Admin, Kafka Admin y BFF. Los PID quedan en `logs/pids` y la salida de cada servicio en `logs/<servicio>.log`. Para revisar salud o detener los procesos:
+
+```shell
+./scripts/status-backend.sh
+./scripts/stop-backend.sh
+```
+
 ## Mensajería local y DLQ
 
-Requisitos de desarrollo: Docker Compose y PowerShell 7 (`pwsh`). Desde la raíz:
+Requisitos de desarrollo: Docker Compose y `curl`. El clúster RabbitMQ de tres nodos y ElasticMQ se inicia desde la raíz con:
 
-1. Inicia RabbitMQ y ElasticMQ:
+```shell
+docker compose -f docker-compose-rabbit-cluster.yml up -d
+docker exec rabbit1 rabbitmqctl cluster_status
+```
 
-   ```shell
-   docker compose -f docker-compose.yml up -d
-   ```
+RabbitMQ publica AMQP en `localhost:5672` y Management en <http://localhost:15672> (`guest`/`guest`). `rabbit2` y `rabbit3` usan los puertos host `5674`/`15674` y `5675`/`15675`. ElasticMQ escucha en `localhost:9324`; `elasticmq/custom.conf` crea la cola `ventas-mini`. Para los servicios ejecutados en el host, configura `RABBITMQ_HOST=localhost`, `RABBITMQ_PORT=5672` y `RABBITMQ_MANAGEMENT_URL=http://localhost:15672`.
 
-   RabbitMQ Management está en <http://localhost:15672> (`guest`/`guest`); ElasticMQ escucha en `localhost:9324`. El archivo `elasticmq/custom.conf` crea la cola `ventas-mini`.
-2. Configura la política de dead-letter después de que RabbitMQ esté listo:
+Ejecuta `ventas-service` con las variables de DB y Cognito indicadas arriba. La aplicación declara de forma durable `ventas.exchange`, la cola `ventas` (incluyendo `x-dead-letter-exchange=ventas.dlx` y `x-dead-letter-routing-key=ventas.dlq`), el exchange/cola de dead-letter y sus bindings. Los mensajes válidos se reenvían a `ventas-mini`; los inválidos se rechazan sin requeue, llegan a `ventas.dlq` y `VentaConsumer` registra su payload y causa en el log.
 
-   ```powershell
-   ./scripts/configurar-rabbitmq.ps1
-   ```
+Para probar la ruta NACK/DLQ desde Linux, publica `venta-nack.json` por la API HTTP de RabbitMQ Management:
 
-   La política aplica a la cola `ventas` y enruta los mensajes rechazados hacia `ventas.dlq` por `ventas.dlx`.
-3. Ejecuta `ventas-service` (además de las variables de DB y Cognito indicadas arriba). `POST /api/ventas` persiste la venta y publica su `VentaEventDTO` JSON; el consumidor válido la envía a `ventas-mini`. Los mensajes inválidos se rechazan sin requeue y se registran desde la DLQ.
-4. Prueba la ruta NACK/DLQ con `./scripts/probar-nack-rabbitmq.ps1`; publica `venta-nack.json` y lee los mensajes muertos de RabbitMQ. `venta-prueba.json` es un ejemplo válido.
+```shell
+./scripts/probar-nack-rabbitmq.sh
+tail -f logs/ventas-service.log
+```
 
-No se declara ningún argumento `x-dead-letter` en la cola principal: el enrutamiento DLX se gestiona por la política del script. Las colas y exchanges de ventas se declaran de forma durable por la aplicación.
+Busca `Mensaje muerto recibido` en el log para ver el payload y la causa. Si `ventas-service` está escuchando la DLQ, consume el mensaje tras registrarlo, por lo que este puede dejar de aparecer en el contador de la cola de Management. Para inspeccionarlo como mensaje pendiente en Management, detén los servicios backend con `./scripts/stop-backend.sh`, publica con el script y abre <http://localhost:15672> (`guest`/`guest`); entra en **Queues and Streams**, selecciona `ventas.dlq` y usa **Get messages**. Al volver a iniciar el backend, el consumidor procesará y registrará el mensaje. `venta-prueba.json` es un ejemplo válido.
 
 El servicio administrativo requiere las mismas variables Cognito/JWT y rol `ADMIN`. Sus rutas protegidas son `GET/POST /api/queues`, `DELETE /api/queues/{name}`, `POST /api/exchanges`, `DELETE /api/exchanges/{name}`, y `POST/DELETE /api/bindings`. La lista de colas se consulta a la API HTTP de RabbitMQ Management.
 
-Hay un clúster alternativo de tres nodos en `docker-compose-rabbit-cluster.yml`. No lo uses como reemplazo transparente del compose principal sin configurar `RABBITMQ_PORT=5673` y `RABBITMQ_MANAGEMENT_URL=http://localhost:15673` para los servicios; para levantarlo en paralelo, sus puertos host son distintos. Verifica sus nodos con `docker exec rabbit1 rabbitmqctl cluster_status`.
-
 ## Kafka
 
-Kafka se ejecuta de forma independiente de RabbitMQ. Los dos brokers usan listeners internos para los contenedores (`kafka1:29092`, `kafka2:29092`) y externos para aplicaciones locales (`localhost:9092`, `localhost:9093`). Se conserva el estado en volúmenes Docker.
+Kafka se ejecuta de forma independiente de RabbitMQ en una red externa `automotora-net`, con un ensemble ZooKeeper de tres nodos y tres brokers Confluent 7.6.1. Los heaps y límites de memoria están acotados para desarrollo en una máquina de 8 GB. Los brokers usan listeners internos (`kafka1:29092`, `kafka2:29092`, `kafka3:29092`) y externos (`localhost:9092`, `localhost:9093`, `localhost:9094`); el valor predeterminado de `spring.kafka.bootstrap-servers` es `localhost:9092,localhost:9093,localhost:9094`. El estado de ZooKeeper y Kafka se conserva en volúmenes Docker.
 
-1. Crea la red externa una vez, si todavía no existe, e inicia ZooKeeper y los brokers:
+1. Crea la red externa una sola vez (omite el primer comando si ya existe) e inicia ZooKeeper y los brokers:
 
    ```shell
    docker network create automotora-net
    docker compose -f docker-compose-kafka.yml up -d
+   docker exec kafka1 kafka-topics --bootstrap-server kafka1:29092 --describe
    ```
 
-2. Inicia Kafka UI por separado en <http://localhost:8090>:
+   Ese comando describe los tópicos del clúster; para comprobar un tópico concreto añade `--topic ventas.eventos`. Los tres brokers se pueden consultar en Kafka UI en <http://localhost:8090>:
 
    ```shell
    docker compose -f docker-compose-kafka-ui.yml up -d
    ```
 
-3. Ejecuta `ventas-service` y `vehiculos-service` con sus requisitos habituales (MySQL y Cognito). Ambos declaran `ventas.eventos` (3 particiones, RF 2, retención de 7 días) y `vehiculos.stock` (3 particiones, RF 2, compactado), además de `ventas.eventos.DLT`. `POST /api/ventas` sigue publicando el evento RabbitMQ existente y también publica el evento Kafka con `vehiculoId` como clave. El consumidor `vehiculos-stock-group` marca el vehículo vendido y genera el evento de stock; `ventas-analytics-group` lo consume. `auditoria-group` recibe en paralelo los eventos de venta.
-4. Ejecuta `kafka-admin-service` con `COGNITO_ISSUER` y `COGNITO_CLIENT_ID`. Sus rutas `/api/kafka/**` requieren JWT con rol `ADMIN`:
+3. Ejecuta `ventas-service` y `vehiculos-service` con sus requisitos habituales (MySQL y Cognito). Ambos declaran `ventas.eventos` (3 particiones, RF 3, retención de 7 días) y `vehiculos.stock` (3 particiones, RF 3, compactado), además de `ventas.eventos.DLT` (RF 3). `POST /api/ventas` sigue publicando el evento RabbitMQ existente y también publica el evento Kafka con `vehiculoId` como clave. El consumidor `vehiculos-stock-group` marca el vehículo vendido y genera el evento de stock; `ventas-analytics-group` lo consume. `auditoria-group` recibe en paralelo los eventos de venta.
+4. Ejecuta `kafka-admin-service` con `COGNITO_ISSUER` y `COGNITO_CLIENT_ID`. Sus rutas `/api/kafka/**` requieren JWT con rol `ADMIN`. El replication factor aceptado para nuevos tópicos es de 1 a 3:
 
    - `POST /api/kafka/topics` crea un tópico con nombre, particiones, replication factor y configuración.
    - `GET /api/kafka/topics` lista y `GET /api/kafka/topics/{topic}` describe tópico/particiones/configuración.

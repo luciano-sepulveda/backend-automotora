@@ -11,6 +11,6 @@ public record VentaRequest(
         @NotBlank @Size(max = 120) String clienteNombre,
         @NotNull @DecimalMin("0.0") @Digits(integer = 13, fraction = 2) BigDecimal monto,
         @NotNull EstadoVenta estado,
-        @NotNull LocalDateTime fecha
+        LocalDateTime fecha
 ) {
 }

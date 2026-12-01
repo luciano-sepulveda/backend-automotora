@@ -35,8 +35,8 @@ public class KafkaTopicService {
     }
 
     public void createTopic(TopicCreateRequest request) {
-        if (request.replicationFactor() > Short.MAX_VALUE) {
-            throw new IllegalArgumentException("replicationFactor excede el máximo permitido");
+        if (request.replicationFactor() < 1 || request.replicationFactor() > 3) {
+            throw new IllegalArgumentException("replicationFactor debe estar entre 1 y 3 para este clúster");
         }
         NewTopic topic = new NewTopic(request.name(), request.partitions(), (short) request.replicationFactor());
         if (request.configs() != null && !request.configs().isEmpty()) {

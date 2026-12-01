@@ -7,6 +7,7 @@ import cl.automotora.ventas.exception.RecursoNoEncontradoException;
 import cl.automotora.ventas.repository.VentaRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import java.time.LocalDateTime;
 import java.util.List;
 
 @Service
@@ -45,7 +46,7 @@ public class VentaService {
         entity.setClienteNombre(request.clienteNombre().trim());
         entity.setMonto(request.monto());
         entity.setEstado(request.estado());
-        entity.setFecha(request.fecha());
+        entity.setFecha(request.fecha() == null ? LocalDateTime.now() : request.fecha());
         return entity;
     }
 
